@@ -1,0 +1,11 @@
+target/
+.git/
+.idea/
+.github/
+.env
+*.iml
+*.log
+.DS_Store
+docker-compose.yml
+Dockerfile
+README.md
