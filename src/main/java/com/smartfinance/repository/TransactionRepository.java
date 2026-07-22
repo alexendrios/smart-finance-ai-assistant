@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Optional;
 
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
+    
+    List<Transaction> findByUserIdAndCategoryOrderByDateDesc(Long userId, String category);
 
     List<Transaction> findByUserIdOrderByDateDesc(Long userId);
 

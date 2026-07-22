@@ -30,9 +30,8 @@ public class ChatController {
     private final TextToSpeechService textToSpeechService;
 
     @PostMapping
-    public ResponseEntity<ChatResponse> chat(@Valid @RequestBody ChatRequest request) {
-        String reply = financeChatService.processMessage(request.message());
-        return ResponseEntity.ok(new ChatResponse(reply));
+    public ChatResponse chat(@RequestBody ChatRequest request) {
+        return financeChatService.processMessage(request.message());
     }
 
     /**
@@ -42,12 +41,10 @@ public class ChatController {
      */
     @PostMapping(value = "/audio", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ChatResponse> chatByAudio(
-            @Parameter(description = "Arquivo de áudio com o comando falado")
             @RequestPart("audio") MultipartFile audio) {
 
         String transcribedText = speechToTextService.transcribe(audio);
-        String reply = financeChatService.processMessage(transcribedText);
-        return ResponseEntity.ok(new ChatResponse(reply));
+        return ResponseEntity.ok(financeChatService.processMessage(transcribedText));
     }
 
     /**

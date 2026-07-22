@@ -35,8 +35,9 @@ public class FinanceDtos {
     ) {}
 
     public record ChatResponse(
-            String reply
-    ) {}
+                    String intent,
+                    String reply) {
+    }
 
     public record TextToSpeechRequest(
             @NotBlank(message = "O texto não pode estar vazio") String text

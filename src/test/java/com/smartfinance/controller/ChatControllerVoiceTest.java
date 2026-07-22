@@ -1,6 +1,7 @@
 package com.smartfinance.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smartfinance.dto.FinanceDtos.ChatResponse;
 import com.smartfinance.dto.FinanceDtos.TextToSpeechRequest;
 import com.smartfinance.exception.SpeechProviderNotConfiguredException;
 import com.smartfinance.security.JwtAuthenticationFilter;
@@ -27,122 +28,129 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Testes dos endpoints de voz ({@code /chat/audio} e {@code /chat/speak}),
- * cobrindo tanto o caminho feliz (provedor configurado) quanto o
- * comportamento quando o provedor de fala (OpenAI) não está configurado.
- *
- * A segurança é desabilitada neste slice de teste ({@code addFilters = false})
- * pois o foco é exclusivamente no comportamento do controller/serviços de voz;
- * o fluxo de autenticação já é validado em {@link com.smartfinance.TransactionFlowIntegrationTest}.
- *
- * {@code SecurityConfig} (carregado junto com o slice porque é um
- * {@code @Configuration} do projeto) exige um bean {@code JwtAuthenticationFilter},
- * que por sua vez depende de {@code JwtService} e {@code UserDetailsServiceImpl}
- * — beans que não pertencem à camada web e por isso não existem neste slice.
- * Como {@code addFilters = false} já impede que o filtro seja executado,
- * basta mocká-lo para satisfazer o grafo de beans do Spring sem precisar
- * também mockar suas dependências transitivas.
+ * Testes dos endpoints de voz (/chat/audio e /chat/speak).
  */
 @WebMvcTest(controllers = ChatController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class ChatControllerVoiceTest {
 
-    @Autowired
-    private MockMvc mockMvc;
+        @Autowired
+        private MockMvc mockMvc;
 
-    @Autowired
-    private ObjectMapper objectMapper;
+        @Autowired
+        private ObjectMapper objectMapper;
 
-    @MockBean
-    private FinanceChatService financeChatService;
+        @MockBean
+        private FinanceChatService financeChatService;
 
-    @MockBean
-    private SpeechToTextService speechToTextService;
+        @MockBean
+        private SpeechToTextService speechToTextService;
 
-    @MockBean
-    private TextToSpeechService textToSpeechService;
+        @MockBean
+        private TextToSpeechService textToSpeechService;
 
-    @MockBean
-    private JwtAuthenticationFilter jwtAuthenticationFilter;
+        @MockBean
+        private JwtAuthenticationFilter jwtAuthenticationFilter;
 
-    @Test
-    void chatByAudio_transcreveEProcessaComandoComSucesso() throws Exception {
-        MockMultipartFile audioFile = new MockMultipartFile(
-                "audio", "comando.webm", "audio/webm", "conteudo-fake-de-audio".getBytes());
+        @Test
+        void chatByAudio_transcreveEProcessaComandoComSucesso() throws Exception {
 
-        when(speechToTextService.transcribe(any())).thenReturn("Gastei 50 reais no mercado");
-        when(financeChatService.processMessage("Gastei 50 reais no mercado"))
-                .thenReturn("Despesa de R$ 50,00 registrada em Alimentação.");
+                MockMultipartFile audioFile = new MockMultipartFile(
+                                "audio",
+                                "comando.webm",
+                                "audio/webm",
+                                "conteudo-fake-de-audio".getBytes());
 
-        mockMvc.perform(multipart("/chat/audio").file(audioFile))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reply").value("Despesa de R$ 50,00 registrada em Alimentação."));
+                when(speechToTextService.transcribe(any()))
+                                .thenReturn("Gastei 50 reais no mercado");
 
-        verify(speechToTextService).transcribe(any());
-        verify(financeChatService).processMessage("Gastei 50 reais no mercado");
-    }
+                when(financeChatService.processMessage("Gastei 50 reais no mercado"))
+                                .thenReturn(new ChatResponse(
+                                                "CRIAR_TRANSACAO",
+                                                "Despesa de R$ 50,00 registrada em Alimentação."));
 
-    @Test
-    void chatByAudio_retorna503QuandoProvedorDeVozNaoConfigurado() throws Exception {
-        MockMultipartFile audioFile = new MockMultipartFile(
-                "audio", "comando.webm", "audio/webm", "conteudo-fake-de-audio".getBytes());
+                mockMvc.perform(multipart("/chat/audio").file(audioFile))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.intent").value("CRIAR_TRANSACAO"))
+                                .andExpect(jsonPath("$.reply")
+                                                .value("Despesa de R$ 50,00 registrada em Alimentação."));
 
-        when(speechToTextService.transcribe(any()))
-                .thenThrow(new SpeechProviderNotConfiguredException(
-                        "Reconhecimento de voz indisponível: defina a variável de ambiente OPENAI_API_KEY."));
+                verify(speechToTextService).transcribe(any());
+                verify(financeChatService).processMessage("Gastei 50 reais no mercado");
+        }
 
-        mockMvc.perform(multipart("/chat/audio").file(audioFile))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.error")
-                        .value("Reconhecimento de voz indisponível: defina a variável de ambiente OPENAI_API_KEY."));
-    }
+        @Test
+        void chatByAudio_retorna503QuandoProvedorDeVozNaoConfigurado() throws Exception {
 
-    @Test
-    void chatByAudio_retorna400QuandoArquivoDeAudioNaoEnviado() throws Exception {
-        mockMvc.perform(multipart("/chat/audio"))
-                .andExpect(status().isBadRequest());
-    }
+                MockMultipartFile audioFile = new MockMultipartFile(
+                                "audio",
+                                "comando.webm",
+                                "audio/webm",
+                                "conteudo-fake-de-audio".getBytes());
 
-    @Test
-    void speak_retornaAudioMp3ComSucesso() throws Exception {
-        byte[] fakeMp3Bytes = "conteudo-fake-mp3".getBytes();
-        when(textToSpeechService.synthesize(anyString())).thenReturn(fakeMp3Bytes);
+                when(speechToTextService.transcribe(any()))
+                                .thenThrow(new SpeechProviderNotConfiguredException(
+                                                "Reconhecimento de voz indisponível: defina a variável de ambiente OPENAI_API_KEY."));
 
-        TextToSpeechRequest request = new TextToSpeechRequest("Seu saldo atual é de R$ 500,00.");
+                mockMvc.perform(multipart("/chat/audio").file(audioFile))
+                                .andExpect(status().isServiceUnavailable())
+                                .andExpect(jsonPath("$.error")
+                                                .value("Reconhecimento de voz indisponível: defina a variável de ambiente OPENAI_API_KEY."));
+        }
 
-        mockMvc.perform(post("/chat/speak")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsBytes(request)))
-                .andExpect(status().isOk())
-                .andExpect(content().contentType("audio/mpeg"))
-                .andExpect(content().bytes(fakeMp3Bytes));
+        @Test
+        void chatByAudio_retorna400QuandoArquivoDeAudioNaoEnviado() throws Exception {
 
-        verify(textToSpeechService).synthesize("Seu saldo atual é de R$ 500,00.");
-    }
+                mockMvc.perform(multipart("/chat/audio"))
+                                .andExpect(status().isBadRequest());
+        }
 
-    @Test
-    void speak_retorna503QuandoProvedorDeVozNaoConfigurado() throws Exception {
-        when(textToSpeechService.synthesize(anyString()))
-                .thenThrow(new SpeechProviderNotConfiguredException(
-                        "Síntese de voz indisponível: defina a variável de ambiente OPENAI_API_KEY."));
+        @Test
+        void speak_retornaAudioMp3ComSucesso() throws Exception {
 
-        TextToSpeechRequest request = new TextToSpeechRequest("Texto qualquer");
+                byte[] fakeMp3Bytes = "conteudo-fake-mp3".getBytes();
 
-        mockMvc.perform(post("/chat/speak")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsBytes(request)))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.error")
-                        .value("Síntese de voz indisponível: defina a variável de ambiente OPENAI_API_KEY."));
-    }
+                when(textToSpeechService.synthesize(anyString()))
+                                .thenReturn(fakeMp3Bytes);
 
-    @Test
-    void speak_retorna400QuandoTextoEmBranco() throws Exception {
-        TextToSpeechRequest request = new TextToSpeechRequest("   ");
+                TextToSpeechRequest request = new TextToSpeechRequest("Seu saldo atual é de R$ 500,00.");
 
-        mockMvc.perform(post("/chat/speak")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsBytes(request)))
-                .andExpect(status().isBadRequest());
-    }
+                mockMvc.perform(post("/chat/speak")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsBytes(request)))
+                                .andExpect(status().isOk())
+                                .andExpect(content().contentType("audio/mpeg"))
+                                .andExpect(content().bytes(fakeMp3Bytes));
+
+                verify(textToSpeechService)
+                                .synthesize("Seu saldo atual é de R$ 500,00.");
+        }
+
+        @Test
+        void speak_retorna503QuandoProvedorDeVozNaoConfigurado() throws Exception {
+
+                when(textToSpeechService.synthesize(anyString()))
+                                .thenThrow(new SpeechProviderNotConfiguredException(
+                                                "Síntese de voz indisponível: defina a variável de ambiente OPENAI_API_KEY."));
+
+                TextToSpeechRequest request = new TextToSpeechRequest("Texto qualquer");
+
+                mockMvc.perform(post("/chat/speak")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsBytes(request)))
+                                .andExpect(status().isServiceUnavailable())
+                                .andExpect(jsonPath("$.error")
+                                                .value("Síntese de voz indisponível: defina a variável de ambiente OPENAI_API_KEY."));
+        }
+
+        @Test
+        void speak_retorna400QuandoTextoEmBranco() throws Exception {
+
+                TextToSpeechRequest request = new TextToSpeechRequest("   ");
+
+                mockMvc.perform(post("/chat/speak")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsBytes(request)))
+                                .andExpect(status().isBadRequest());
+        }
 }
